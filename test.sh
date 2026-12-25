@@ -14,7 +14,9 @@ flags=(-module-cache-path "$PWD/.build/mod" -target arm64-apple-macosx14.0 -swif
 if [[ -f .build/overlay.json ]]; then
     flags+=(-vfsoverlay "$PWD/.build/overlay.json" -Xcc -ivfsoverlay -Xcc "$PWD/.build/overlay.json")
 fi
-swiftc "${flags[@]}" Sources/{Runtime,Session}.swift Tests/SessionTests.swift -o "$work/SessionTests"
+frameworks="$POTOK_APP/Contents/Frameworks"
+swiftc "${flags[@]}" -F "$frameworks" -framework Sparkle -Xlinker -rpath -Xlinker "$frameworks" \
+    Sources/{Runtime,Session,Updates}.swift Tests/SessionTests.swift -o "$work/SessionTests"
 "$work/SessionTests"
 export YTDLP_NO_PLUGINS=1
 "$bin/python3.12" -I -B Tests/test_engine.py

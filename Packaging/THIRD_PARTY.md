@@ -2,6 +2,7 @@
 
 «Поток» использует самостоятельные исполняемые файлы и библиотеки сторонних проектов. Их лицензии и уведомления сохранены в приложении. Чтобы их увидеть, откройте в Finder контекстное меню «Потока», выберите «Показать содержимое пакета» и перейдите в `Contents/Resources/runtime`.
 
+- [Sparkle 2.11.1](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.1) отвечает за обновления. Библиотека находится в `Contents/Frameworks`, лицензии — в `Contents/Resources/Sparkle-LICENSE.txt` и в комплекте поставки.
 - [CPython 3.12.16](https://www.python.org/) из [python-build-standalone](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215). Лицензия Python в `lib/python3.12/LICENSE.txt`.
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) и [yt-dlp-ejs](https://github.com/yt-dlp/ejs). Лицензии в `lib/python3.12/site-packages/yt_dlp*.dist-info/licenses`. Уведомления для astring и meriyah включены в `yt_dlp_ejs/yt/solver/lib.min.js`.
 - [Deno](https://github.com/denoland/deno) поставляется как отдельная программа. Текст лицензии находится в `lib/python3.12/site-packages/deno-*.dist-info/licenses`.

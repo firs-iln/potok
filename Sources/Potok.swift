@@ -5,10 +5,12 @@ import AppKit
 struct Potok: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var delegate
     @StateObject private var session = Session()
+    @StateObject private var updates = Updates()
     @AppStorage("Potok.panel") private var style = PanelStyle.player
     var body: some Scene {
         Window("Поток", id: "main") {
             MainView(model: session)
+                .onAppear { updates.start(session) }
                 .onDisappear { session.shutdown() }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in
                     session.shutdown()
@@ -19,6 +21,8 @@ struct Potok: App {
         .commands {
             CommandGroup(replacing: .newItem) {}
             CommandGroup(after: .appInfo) {
+                UpdateMenu(updates: updates, session: session)
+                Divider()
                 Button("Компоненты…") { session.showComponents = true }.keyboardShortcut(",", modifiers:.command)
             }
             CommandMenu("Оформление") {

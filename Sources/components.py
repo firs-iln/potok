@@ -42,7 +42,7 @@ def install():
     CACHE.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
     if shutil.disk_usage(CACHE.parent).free < MODEL_BYTES + 2**20:
         raise OSError('disk')
-    req = urllib.request.Request(MODEL_URL,headers={'User-Agent':'Potok-macOS/1.4'})
+    req = urllib.request.Request(MODEL_URL,headers={'User-Agent':'Potok-macOS'})
     context = ssl.create_default_context(cafile=certifi.where())
     with tempfile.TemporaryDirectory(dir=CACHE.parent,prefix='.install-') as name:
         temp = Path(name)/MODEL_NAME

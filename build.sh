@@ -7,6 +7,7 @@ if [[ $(uname -m) != arm64 ]]; then
 fi
 if [[ $# -gt 1 || ( $# -eq 1 && "$1" != "--stage" ) ]]; then echo "Usage: ./build.sh [--stage]" >&2; exit 2; fi
 /usr/bin/python3 -I -B Packaging/runtime.py
+sparkle=$(Packaging/sparkle.sh)
 output="$PWD/Поток.app"
 if [[ ${1:-} == --stage ]]; then output="$PWD/.build/ship/Поток.app"; fi
 work=$(mktemp -d "$PWD/.build/bundle.XXXXXX")
@@ -20,7 +21,8 @@ if grep -qs 'module SwiftBridging' "$includes/bridging.modulemap" && grep -qs 'm
     /usr/bin/python3 -c 'import json,sys; print(json.dumps({"version":0,"roots":[{"type":"file","name":sys.argv[1],"external-contents":sys.argv[2]}]}))' "$includes/module.modulemap" "$PWD/.build/empty.modulemap" > .build/overlay.json
     flags+=(-vfsoverlay "$PWD/.build/overlay.json" -Xcc -ivfsoverlay -Xcc "$PWD/.build/overlay.json")
 fi
-swiftc "${flags[@]}" Sources/*.swift -o .build/Potok
+swiftc "${flags[@]}" -F "$sparkle" -framework Sparkle -Xlinker -rpath \
+    -Xlinker @executable_path/../Frameworks Sources/*.swift -o .build/Potok
 if [[ ! -e .build/Potok.icns || Tools/Icon.swift -nt .build/Potok.icns ]]; then
     swiftc "${flags[@]}" Tools/Icon.swift -o .build/Icon
     .build/Icon .build/Potok.iconset .build/Potok.icns
@@ -30,6 +32,9 @@ install -m 644 .build/Potok.icns Sources/engine.py Sources/separate_uvr.py Sourc
 install -m 644 Sources/Info.plist "$APP/"
 plutil -lint "$APP/Info.plist"
 ditto --noextattr --norsrc .build/vendor/runtime "$APP/Resources/runtime"
+mkdir -p "$APP/Frameworks"
+ditto --noextattr --norsrc "$sparkle/Sparkle.framework" "$APP/Frameworks/Sparkle.framework"
+install -m 644 "$sparkle/LICENSE" "$APP/Resources/Sparkle-LICENSE.txt"
 codesign --force --sign - --timestamp=none "$work/Поток.app"
 codesign --verify --deep --strict "$work/Поток.app"
 if [[ -e "$output" ]]; then mv "$output" "$work/previous-bundle"; fi

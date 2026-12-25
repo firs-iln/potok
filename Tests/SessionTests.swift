@@ -13,6 +13,12 @@ struct SessionTests {
 
     @MainActor static func main() async throws {
         let session = Session()
+        let updates = Updates()
+        var restarts = 0
+        precondition(!updates.waitIfBusy(session) { restarts += 1 })
+        session.showComponents = true
+        precondition(!session.canRestartForUpdate)
+        session.showComponents = false
         session.preferredBrowser = "firefox"
         session.splitVocals = false
         precondition(session.browser.isEmpty)
@@ -29,13 +35,17 @@ struct SessionTests {
         precondition(session.versions.count == 3)
         for audio in [true,false] {
             session.inspect(audio:audio)
+            precondition(!session.canRestartForUpdate)
+            precondition(updates.waitIfBusy(session) { restarts += 1 })
             try await wait { session.login != nil }
+            precondition(!session.canRestartForUpdate)
             precondition(session.phase == .home && session.login?.audio == audio && session.browser.isEmpty)
             session.useBrowser("safari")
             try await wait { session.login != nil }
             precondition(session.login?.audio == audio && session.login!.reason.contains("macOS"))
             session.useBrowser("chrome")
             try await wait { session.phase == .review }
+            precondition(!session.canRestartForUpdate && restarts == (audio ? 0 : 1))
             precondition(session.login == nil && session.audioOnly == audio)
             precondition(session.preview?.title == (audio ? "audio" : "video"))
             session.splitVocals = true
@@ -47,6 +57,8 @@ struct SessionTests {
             session.splitVocals = false
             precondition(session.canConfirm)
             session.stop()
+            try await wait { restarts == (audio ? 1 : 2) }
+            precondition(session.canRestartForUpdate)
             precondition(session.browser.isEmpty && session.preferredBrowser == "chrome")
         }
         session.login = LoginPrompt()
@@ -55,6 +67,8 @@ struct SessionTests {
         session.link += "new"
         precondition(session.browser.isEmpty)
         session.shutdown()
+        precondition(restarts == 2)
+        print("OK · update relaunch deferred until the session is idle")
         print("OK · browser grant, retry, modes, cancellation and offline UVR")
     }
 }
