@@ -1,0 +1,20 @@
+# The working directory may also contain personal media. Track project files only.
+/*
+!/.gitignore
+!/README.md
+!/Preview.png
+!/build.sh
+!/test.sh
+!/package.sh
+!/Sources/
+!/Tests/
+!/Tools/
+!/Packaging/
+.DS_Store
+__pycache__/
+*.pyc
+*.app/
+*.onnx
+*.pem
+*.p12
+.env*
