@@ -6,7 +6,7 @@
 
 Save a video with sound or keep just the original audio stream. Potok shows the quality, size and bitrate before you download. Turn on **UVR** to get three files in one folder — the original, vocals and instrumental.
 
-**[Download for Mac · DMG](https://github.com/firs-iln/potok/releases/download/v1.5/Potok-1.5-macOS-arm64.dmg)** · [Download ZIP](https://github.com/firs-iln/potok/releases/download/v1.5/Potok-1.5-macOS-arm64.zip) · [Latest release](https://github.com/firs-iln/potok/releases/latest) · [Setup by agents](#setup-by-agents)
+**[Download for Mac · DMG](https://github.com/firs-iln/potok/releases/download/v1.6/Potok-1.6-macOS-arm64.dmg)** · [Download ZIP](https://github.com/firs-iln/potok/releases/download/v1.6/Potok-1.6-macOS-arm64.zip) · [Latest release](https://github.com/firs-iln/potok/releases/latest) · [Setup by agents](#setup-by-agents)
 
 Requires Apple Silicon (M1 or later) and macOS 14 or later. The app interface is in Russian.
 
@@ -17,7 +17,7 @@ Requires Apple Silicon (M1 or later) and macOS 14 or later. The app interface is
 Open the DMG and drag **Поток.app** into **Applications**. Launch the app from there. If you downloaded the ZIP, extract it first.
 
 > [!IMPORTANT]
-> Version 1.5 uses an ad hoc signature and has not been notarized by Apple. macOS may block the first launch. Check the source of the download and read [Apple’s guidance](https://support.apple.com/en-us/102445).
+> Version 1.6 uses an ad hoc signature and has not been notarized by Apple. macOS may block the first launch. Check the source of the download and read [Apple’s guidance](https://support.apple.com/en-us/102445).
 
 ## Updates
 
@@ -63,7 +63,14 @@ Use Potok for your own recordings or material you have permission to save.
 1. Paste one HTTP or HTTPS link. Plain URLs and Markdown links work. Choose a destination at the bottom of the window. The default is Downloads.
 2. Select **Видео** (video with sound) or **Аудио** (audio only). Enable **UVR** for three tracks. You can change this on the confirmation screen.
 3. Review the format, size, codec and bitrate. **Все форматы** lists the available streams. Choose **Скачать** (download) or **Скачать и разделить** (download and separate).
-4. Select **Показать в Finder** to reveal the files after verification.
+4. Paste another link as soon as you confirm. When both download slots are busy, choose **В очередь** (queue). Click a row for details or the folder icon to reveal saved files in Finder.
+
+## Queue
+
+- Potok runs **up to two downloads at once**. Remaining jobs start in order. Each keeps its own destination, mode, UVR setting and browser permission. A waiting job checks the link again when it starts. If the recording or selected format has changed, paste the link again to review the new selection.
+- UVR processes **one track at a time** in the order originals become available. Downloads continue during separation. Inference uses up to half of the available CPU cores, capped at four threads. The cap drops to two on Macs with 8 GB of memory or less, in Low Power Mode or when the Mac is running hot at the start of separation. Potok checks the original and disk space again before processing.
+- The × cancels one job. You can open the original while separation runs. If UVR fails or you stop it, click the row and choose **Повторить UVR** (retry UVR) to reuse the saved file. Leave the file in place until processing finishes.
+- The queue lives in memory until you quit. Potok asks before quitting with active jobs and defers update restarts until the queue is idle. **Убрать завершённые** clears finished rows and keeps all saved files.
 
 ## Browser sign-in
 
@@ -73,7 +80,7 @@ Start without signing in. If the site requests authentication, Potok offers inst
 - To sign in, click **Открыть сайт**. Log in on the website, return to Potok and confirm. The app waits for you without polling the browser. When a site prompted you, Potok remembers the selected mode and returns to the download review.
 - If the prompt repeats, check that the recording is accessible in the selected browser and profile. With multiple profiles, yt-dlp may use the most recently active one. You can switch browsers or cancel.
 
-Browser access requires HTTPS and your consent. [yt-dlp’s browser integration](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp) may read cookies for the entire profile. macOS may ask for Keychain access. Enter site passwords in the browser. Potok keeps no link history or persistent cookie export. Permission covers one link inspection and its confirmed download. Editing the link or cancelling clears access. Only the browser name is remembered as a suggestion.
+Browser access requires HTTPS and your consent. [yt-dlp’s browser integration](https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp) may read cookies for the entire profile. macOS may ask for Keychain access. Enter site passwords in the browser. Potok keeps no link history or persistent cookie export. Permission covers one link and its confirmed download. A queued download may read the selected browser profile again when it starts. Editing the link or cancelling clears access. Only the browser name is remembered as a suggestion.
 
 ## Appearance
 
@@ -103,7 +110,7 @@ yt-dlp ranks streams by quality, codec and language. Potok selects `bv*+ba/b` fo
 
 Sizes marked ≈ are estimates in decimal units. Container overhead can change the final size. **Нет данных** means there is no reliable estimate. Potok reports audio and container bitrates separately, inspects the final streams with ffprobe and checks the actual file size on disk.
 
-The selected streams stay in memory until confirmation. Inspect the link again if the temporary media URL expires. Potok handles one recording at a time. Full playlists, live streams and DRM-protected media are unsupported.
+The selected streams stay in memory until confirmation. Inspect the link again if the temporary media URL expires. Full playlists, live streams and DRM-protected media are unsupported.
 
 ## Build from source
 

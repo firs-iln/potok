@@ -1,6 +1,6 @@
 import AppKit
 import SwiftUI
-import Darwin
+import Combine
 
 struct FormatRow: Decodable {
     let id, kind, ext, details, size, rate: String
@@ -10,21 +10,23 @@ struct FormatRow: Decodable {
 struct Preview: Decodable {
     let title, subtitle, ext, size, rate, ids, audio, video: String
     let splitAvailable: Bool
+    let sourceID: String?
+    let seconds: Double?
     let extraSize: String
     let notes: [String]
     let formats: [FormatRow]
 }
 
-private struct Event: Decodable {
+struct Event: Decodable {
     let event: String
     let preview: Preview?
     let message, path, warning: String?
     let stems, versions: [String]?
-    let kind:String?
+    let kind, identity:String?
     let value: Double?
 }
 
-enum Phase { case home, reading, review, saving, done }
+enum Phase { case home, reading, review }
 
 @MainActor
 final class Session: ObservableObject {
@@ -46,23 +48,23 @@ final class Session: ObservableObject {
     @Published private(set) var audioOnly = false
     @Published private(set) var error = ""
     @Published private(set) var preview: Preview?
-    @Published private(set) var message = ""
-    @Published private(set) var fraction: Double?
-    @Published private(set) var saved: URL?
-    @Published private(set) var stems: [URL] = []
-    @Published private(set) var warning = ""
-    private var originalDetail = ""
+    let queue = JobQueue()
+    private var queueChanges: AnyCancellable?
+
+    init() {
+        // The confirmation button and update menu depend on queue capacity.
+        queueChanges = queue.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
     @AppStorage("Potok.splitVocals") var splitVocals = false
     var willSeparate: Bool { audioOnly && splitVocals }
     var canConfirm:Bool { !willSeparate || setup == .ready }
-    var separating: Bool { phase == .saving && saved != nil }
     @AppStorage("Potok.destination") var folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0].path
     // This preference is a suggestion, never a grant of access.
     @AppStorage("Potok.browser") var preferredBrowser = ""
     @Published private(set) var browser = ""
-    private var child: Process?
-    private var input: FileHandle?
-    private var generation = UUID()
+    private var inspector: Worker?
+    private var source: Source?
 
     var folderURL: URL { URL(fileURLWithPath: folder, isDirectory: true) }
 
@@ -162,6 +164,7 @@ final class Session: ObservableObject {
 
     func shutdown() {
         stop()
+        queue.shutdown()
         installID = UUID()
         if let installer, installer.isRunning { installer.terminate() }
         installer = nil
@@ -174,110 +177,45 @@ final class Session: ObservableObject {
             error = "Вставьте одну ссылку, начинающуюся с https:// или http://."
             return
         }
-        guard setup != .broken, let process = Runtime.worker("engine") else {
+        guard setup != .broken, let worker = Worker() else {
             setupFailed()
             showComponents = true
             return
         }
-        generation = UUID()
-        let token = generation
         link = address
         audioOnly = audio
         error = ""
-        preview = nil
-        fraction = nil
-        saved = nil
-        stems = []
-        warning = ""
-        originalDetail = ""
         phase = .reading
-
-        let writer = Pipe(), reader = Pipe()
-        process.standardInput = writer
-        process.standardOutput = reader
-        process.standardError = FileHandle.nullDevice
-        child = process
-        input = writer.fileHandleForWriting
-        do {
-            try process.run()
-        } catch {
-            fail(Runtime.damaged)
-            return
-        }
-
-        readEvents(reader) { [weak self] event in
-            if let event { self?.receive(event,token:token) }
-            else { self?.ended(token:token) }
-        }
-        write(["url":address, "mode":audio ? "audio" : "video", "browser":browser])
-    }
-
-    // One background reader per process. Nil is EOF, ordered after the last complete line.
-    private func readEvents(_ pipe:Pipe, _ handler:@escaping @MainActor (Event?) -> Void) {
-        let stream = pipe.fileHandleForReading
-        DispatchQueue.global(qos:.userInitiated).async {
-            var buffer = Data()
-            while true {
-                let chunk = stream.availableData
-                if chunk.isEmpty { break }
-                buffer.append(chunk)
-                while let last = buffer.firstIndex(of:10) {
-                    let line = Data(buffer[..<last])
-                    buffer.removeSubrange(...last)
-                    if let response = try? JSONDecoder().decode(Event.self,from:line) {
-                        DispatchQueue.main.async { handler(response) }
-                    }
-                }
-            }
-            DispatchQueue.main.async { handler(nil) }
-        }
-    }
-
-    private func write(_ data: [String:Any]) {
-        do {
-            guard let input else { throw CocoaError(.fileNoSuchFile) }
-            var bytes = try JSONSerialization.data(withJSONObject: data)
-            bytes.append(10)
-            try input.write(contentsOf: bytes)
-        } catch {
-            fail("Соединение с загрузчиком прервалось. Проверьте ссылку повторно.")
+        let request = Source(url:address, browser:browser, audio:audio)
+        source = request
+        inspector = worker
+        worker.receive = { [weak self] event in self?.receive(event) }
+        if !worker.send(request.request) {
+            stop()
+            error = "Соединение с загрузчиком прервалось. Проверьте ссылку повторно."
         }
     }
 
     func confirm() {
-        guard phase == .review, preview != nil, canConfirm else { return }
-        phase = .saving
-        fraction = nil
-        message = "Начинаем загрузку"
-        write(["confirm":true, "folder":folder, "split":willSeparate])
+        guard phase == .review, let preview, let source, let inspector, canConfirm else { return }
+        queue.enqueue(source, preview:preview, folder:folder, split:willSeparate, inspector:inspector)
+        self.inspector = nil
+        stop(clear:true)
     }
 
-    private func receive(_ e: Event, token: UUID) {
-        guard generation == token else { return }
+    private func receive(_ event:Event?) {
+        guard let e = event else {
+            stop()
+            error = "Загрузчик завершился без ответа. Откройте «Поток → Компоненты» и повторите проверку."
+            return
+        }
         switch e.event {
         case "preview":
             guard phase == .reading, let item = e.preview else { return }
             preview = item
             phase = .review
-        case "progress":
-            guard phase == .saving else { return }
-            fraction = e.value
-            message = e.message ?? "Загрузка"
-        case "original":
-            guard phase == .saving, let path = e.path else { return }
-            saved = URL(fileURLWithPath:path)
-            originalDetail = e.message ?? ""
-            fraction = nil
-            message = "Подготавливаем модель Inst HQ 3"
-        case "done":
-            guard let path = e.path else { return }
-            saved = URL(fileURLWithPath: path)
-            stems = (e.stems ?? []).map { URL(fileURLWithPath:$0) }
-            warning = e.warning ?? ""
-            message = e.message ?? ""
-            phase = .done
         case "error":
-            if (e.kind == "login" || e.kind == "browser"), !separating, loginOrigin != nil {
+            if (e.kind == "login" || e.kind == "browser"), loginOrigin != nil {
                 let reason = e.kind == "browser"
                     ? "Сеанс недоступен. Проверьте разрешения macOS или выберите другой браузер."
                     : browser.isEmpty ? "Сайт просит подтвердить вход или доступ к записи."
@@ -285,65 +223,45 @@ final class Session: ObservableObject {
                 stop()
                 login = LoginPrompt(audio:audioOnly, reason:reason)
             } else {
-                fail(e.message ?? "Не удалось получить запись.")
+                stop()
+                error = e.message ?? "Не удалось получить запись."
             }
         default: break
         }
     }
 
-    private func ended(token: UUID) {
-        guard generation == token else { return }
-        child = nil
-        input = nil
-        if separating {
-            endWithOriginal("Разделение прервалось. Оригинал доступен в Finder.")
-        } else if phase != .done && phase != .home {
-            fail("Загрузчик завершился без ответа. Откройте «Поток → Компоненты» и повторите проверку.")
-        }
-    }
-
-    private func fail(_ reason: String) {
-        if separating {
-            endWithOriginal(reason)
-            return
-        }
-        stop()
-        error = reason
-    }
-
-    func cancel() {
-        if separating {
-            endWithOriginal("Разделение остановлено.")
-        } else {
-            stop()
-        }
-    }
-
-    private func endWithOriginal(_ reason: String) {
-        stop()
-        warning = reason
-        message = originalDetail
-        phase = .done
-    }
-
     func stop(clear: Bool = false) {
-        generation = UUID()
-        try? input?.close()
-        input = nil
-        if let process = child, process.isRunning, phase != .done {
-            let pid = process.processIdentifier
-            if pid > 1, getpgid(pid) == pid {
-                Darwin.kill(-pid, SIGTERM)
-            } else {
-                process.terminate()
-            }
-        }
-        child = nil
+        inspector?.receive = nil
+        inspector?.stop()
+        inspector = nil
+        source = nil
         browser = ""
         phase = .home
         preview = nil
         error = ""
         login = nil
         if clear { link = "" }
+    }
+}
+
+// One background reader per process. Nil is EOF, ordered after the last complete line.
+func readEvents(_ pipe:Pipe, process:Process? = nil, _ handler:@escaping @MainActor (Event?) -> Void) {
+    let stream = pipe.fileHandleForReading
+    DispatchQueue.global(qos:.userInitiated).async {
+        var buffer = Data()
+        while true {
+            let chunk = stream.availableData
+            if chunk.isEmpty { break }
+            buffer.append(chunk)
+            while let last = buffer.firstIndex(of:10) {
+                let line = Data(buffer[..<last])
+                buffer.removeSubrange(...last)
+                if let response = try? JSONDecoder().decode(Event.self,from:line) {
+                    DispatchQueue.main.async { handler(response) }
+                }
+            }
+        }
+        process?.waitUntilExit()
+        DispatchQueue.main.async { handler(nil) }
     }
 }

@@ -24,10 +24,11 @@ struct MainView: View {
             if model.phase != .home { header }
             VStack(spacing:0) {
                 switch model.phase {
-                case .home: home
-                case .reading, .saving: activity
+                case .home:
+                    home
+                    QueueView(queue:model.queue)
+                case .reading: activity
                 case .review: if let item = model.preview { review(item) }
-                case .done: if let url = model.saved { finished(url) }
                 }
             }.frame(maxWidth:.infinity)
         }
@@ -72,13 +73,6 @@ struct MainView: View {
                     glassTitle(p.title, subtitle:p.subtitle)
                 }
             case .reading: glassTitle("Проверяем доступные форматы",subtitle:nil)
-            case .saving: glassTitle(model.preview?.title ?? "Загрузка",subtitle:nil)
-            case .done:
-                if let url = model.saved {
-                    let s = model.stems.isEmpty && model.warning.isEmpty ? url : url.deletingLastPathComponent()
-                    glassTitle(model.stems.isEmpty ? (model.warning.isEmpty ? "Файл сохранён" : "Оригинал сохранён") : "Три дорожки сохранены",
-                               subtitle:s.lastPathComponent)
-                }
             }
         }
         .padding(.top,10)
@@ -92,25 +86,12 @@ struct MainView: View {
             Label(model.audioOnly ? "Аудио" : "Видео",systemImage:model.audioOnly ? "waveform" : "play.fill")
                 .font(.system(size:15,weight:.semibold))
                 .foregroundStyle(style == .studio ? f.ink : f.tint)
-        case .reading, .saving:
+        case .reading:
             ZStack {
-                ProgressRing(value:model.fraction)
-                if let value = model.fraction {
-                    Text(value,format:.percent.precision(.fractionLength(0)))
-                        .font(.system(size:20,weight:.medium,design:.rounded)).monospacedDigit()
-                        .accessibilityLabel("Прогресс")
-                        .accessibilityValue(value.formatted(.percent.precision(.fractionLength(0))))
-                } else {
-                    Image(systemName:model.separating ? "waveform" : "arrow.down.to.line")
-                        .font(.system(size:24,weight:.medium)).foregroundStyle(f.tint)
-                }
+                ProgressRing(value:nil)
+                Image(systemName:"arrow.down.to.line")
+                    .font(.system(size:24,weight:.medium)).foregroundStyle(f.tint)
             }.padding(.top,22).padding(.bottom,10)
-        case .done:
-            Image(systemName:model.warning.isEmpty ? "checkmark" : "exclamationmark.triangle")
-                .font(.system(size:25,weight:.semibold))
-                .foregroundStyle(model.warning.isEmpty ? f.tint : f.tone(0x9E5300,0xFFCB8C))
-                .frame(width:58,height:58).background { Frost(shape:Circle()) }
-                .padding(.bottom,7)
         }
     }
 
@@ -239,6 +220,11 @@ struct MainView: View {
                 Hairline()
                 splitOption(p)
             }
+            if model.queue.full {
+                notice(model.browser.isEmpty
+                       ? "Обе загрузки заняты. Задача начнётся автоматически, когда освободится место."
+                       : "Обе загрузки заняты. При старте задачи повторно проверим эту ссылку через " + browser + ".")
+            }
             if !p.notes.isEmpty {
                 let notes = VStack(alignment:.leading,spacing:6) {
                     ForEach(p.notes, id:\.self) { s in notice(s) }
@@ -255,7 +241,8 @@ struct MainView: View {
             folder
             Spacer(minLength:0)
             Button { model.confirm() } label: {
-                Label(model.willSeparate ? "Скачать и разделить" : "Скачать",systemImage:"arrow.down.to.line")
+                Label(model.queue.full ? "В очередь" : (model.willSeparate ? "Скачать и разделить" : "Скачать"),
+                      systemImage:model.queue.full ? "text.badge.plus" : "arrow.down.to.line")
                     .fixedSize()
             }.buttonStyle(GlassButton(primary:true)).keyboardShortcut(.defaultAction)
                 .disabled(!model.canConfirm).opacity(model.canConfirm ? 1 : 0.42)
@@ -298,48 +285,11 @@ struct MainView: View {
 
     var activity: some View {
         VStack(spacing:20) {
-            Text(model.phase == .reading ? "Получаем сведения об источнике…" : model.message)
-                .font(.system(size:15,weight:.medium)).monospacedDigit()
-                .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
-            if model.separating {
-                Label("Оригинал сохранён. Разделение идёт на этом Mac.",systemImage:"checkmark.circle")
-                    .foregroundStyle(f.sub)
-            }
-            Button(model.separating ? "Остановить" : "Отменить") { model.cancel() }
+            Text("Получаем сведения об источнике…")
+                .font(.system(size:15,weight:.medium))
+            Button("Отменить") { model.stop() }
                 .buttonStyle(GlassButton()).keyboardShortcut(.cancelAction)
         }.padding(.horizontal,30).frame(minHeight:197)
-    }
-
-    @ViewBuilder func finished(_ url: URL) -> some View {
-        VStack(alignment:.leading,spacing:15) {
-            if !model.stems.isEmpty {
-                ForEach([url] + model.stems,id:\.self) { track in
-                    Button { NSWorkspace.shared.activateFileViewerSelecting([track]) } label: {
-                        HStack(spacing:12) {
-                            Image(systemName: track == url ? "waveform" :
-                                    (track == model.stems.first ? "mic" : "pianokeys"))
-                                .foregroundStyle(f.sub).frame(width:18)
-                            Text(track.lastPathComponent).font(.system(size:14,weight:.medium))
-                            Spacer()
-                            Image(systemName:"magnifyingglass").foregroundStyle(f.tint)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).help("Показать в Finder")
-                }
-                Hairline()
-            }
-            if !model.warning.isEmpty { notice(model.warning,warning:true) }
-            Text(model.message).font(.system(size:13.5,weight:.medium)).foregroundStyle(f.sub)
-                .lineSpacing(5).fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
-        }.padding(.vertical,23).padding(.horizontal,30).frame(maxWidth:.infinity,alignment:.leading)
-        Hairline()
-        HStack {
-            Button("Новая ссылка") { model.stop(clear:true) }.buttonStyle(GlassButton()).keyboardShortcut(.cancelAction)
-            Spacer()
-            Button { NSWorkspace.shared.activateFileViewerSelecting([url] + model.stems) } label: {
-                Label("Показать в Finder",systemImage:"folder")
-            }.buttonStyle(GlassButton(primary:true)).keyboardShortcut(.defaultAction)
-                .disabled(!model.canConfirm).opacity(model.canConfirm ? 1 : 0.42)
-        }.padding(.horizontal,28).frame(height:71)
     }
 }
 

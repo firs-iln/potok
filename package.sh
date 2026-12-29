@@ -26,7 +26,7 @@ cp Packaging/Install.txt "$release/Инструкция.txt"
 cp Packaging/{THIRD_PARTY.md,requirements.lock,build-ffmpeg.sh} .build/vendor/ffmpeg-9.1.tar.xz \
    "$app/Contents/Resources/runtime/FFmpeg-LICENSE.txt" "$app/Contents/Resources/Sparkle-LICENSE.txt" "$release/Лицензии/"
 cp .gitignore README.md README.en.md Logo.png Preview.png build.sh test.sh package.sh release.sh "$work/$src/"
-cp Sources/{Console,Glass,Layouts,ModeButton,Potok,Runtime,Session,SetupViews,Signal,Updates}.swift \
+cp Sources/{Console,Glass,Jobs,QueueView,Layouts,ModeButton,Potok,Runtime,Session,SetupViews,Signal,Updates}.swift \
    Sources/{components,engine,separate_uvr}.py Sources/Info.plist "$work/$src/Sources/"
 cp Tools/{Icon,VerifyUpdate}.swift "$work/$src/Tools/"
 cp Packaging/{Install.txt,THIRD_PARTY.md,requirements.lock,build-ffmpeg.sh,runtime.py,sparkle.sh,verify-update.sh,Changes.html} "$work/$src/Packaging/"

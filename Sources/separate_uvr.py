@@ -40,7 +40,9 @@ class Instrumental:
             self.norm[t:t + self.fft] += self.window ** 2
 
         options = ort.SessionOptions()
-        options.intra_op_num_threads = min(os.cpu_count() or 2, 4)
+        limit = min(4, max(1, (os.cpu_count() or 2) // 2))
+        options.intra_op_num_threads = max(1, min(limit, int(os.environ.get('POTOK_UVR_THREADS', limit))))
+        options.add_session_config_entry('session.intra_op.allow_spinning', '0')
         options.inter_op_num_threads = 1
         self.session = ort.InferenceSession(str(model), sess_options=options, providers=['CPUExecutionProvider'])
         inp = self.session.get_inputs()[0]
@@ -115,7 +117,7 @@ def separate(mix, model, progress):
 @contextmanager
 def wav_writer(dest):
     args = ['ffmpeg', '-nostdin', '-v', 'error', '-f', 'f32le', '-ar', str(RATE), '-ac', '2',
-            '-i', 'pipe:0', '-c:a', 'pcm_f32le', '-rf64', 'auto', '-n', str(dest)]
+            '-i', 'pipe:0', '-threads', '1', '-c:a', 'pcm_f32le', '-rf64', 'auto', '-n', str(dest)]
     with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL) as encoder:
         with encoder.stdin as stream:
             yield stream
@@ -129,7 +131,7 @@ def process(src, stage):
     notify('UVR · Подготавливаем стереозвук')
     raw = stage / 'mix.f32'
     subprocess.run(['ffmpeg', '-nostdin', '-v', 'error', '-xerror', '-protocol_whitelist', 'file,pipe',
-                    '-i', str(src), '-map', '0:a:0', '-vn', '-ac', '2', '-ar', str(RATE),
+                    '-threads', '1', '-i', str(src), '-map', '0:a:0', '-vn', '-ac', '2', '-ar', str(RATE),
                     '-c:a', 'pcm_f32le', '-f', 'f32le', '-n', str(raw)], check=True)
     total = raw.stat().st_size
     if not total or total % 8:

@@ -16,7 +16,7 @@ if [[ -f .build/overlay.json ]]; then
 fi
 frameworks="$POTOK_APP/Contents/Frameworks"
 swiftc "${flags[@]}" -F "$frameworks" -framework Sparkle -Xlinker -rpath -Xlinker "$frameworks" \
-    Sources/{Runtime,Session,Updates}.swift Tests/SessionTests.swift -o "$work/SessionTests"
+    Sources/{Runtime,Jobs,Session,Updates}.swift Tests/SessionTests.swift -o "$work/SessionTests"
 "$work/SessionTests"
 export YTDLP_NO_PLUGINS=1
 "$bin/python3.12" -I -B Tests/test_engine.py

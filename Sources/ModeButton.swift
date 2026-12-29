@@ -99,6 +99,7 @@ private struct PressStyle: ButtonStyle {
 
 struct ProgressRing: View {
     let value: Double?
+    var diameter: CGFloat = 92
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduced
 
@@ -116,6 +117,6 @@ struct ProgressRing: View {
                     .rotationEffect(.degrees((animate ? turns * 360 : 0) - 90))
                     .shadow(color:accent.opacity(0.25),radius:3)
             }
-        }.frame(width:92,height:92).accessibilityHidden(true)
+        }.frame(width:diameter,height:diameter).accessibilityHidden(true)
     }
 }

@@ -1,4 +1,5 @@
 """One private yt-dlp session per inspection. stdin: request, then explicit consent."""
+import fcntl
 import json
 import math
 import os
@@ -202,7 +203,7 @@ def plan(info, mode):
                    notes=notes, formats=rows,
                    splitAvailable=mode == 'audio' and uvr_available(),
                    extraSize=size(2 * WAV_BYTES_PER_SECOND * secs, True) if secs else '≈ 42,34 МБ/мин',
-                   seconds=secs)
+                   sourceID=str(info.get('id') or ''), seconds=secs)
     return preview, demux, transfer
 
 def safe_name(title):
@@ -347,7 +348,11 @@ def render_stems(src, stage):
             raise Problem('Не совпали длина или формат дорожек UVR.')
     return paths
 
-def save_group(path, stage, folder, title, detail):
+def file_identity(path):
+    stat = path.stat()
+    return f'{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}'
+
+def save_group(path, folder, title, detail):
     group = make_track_folder(folder, title)
     try:
         original = publish(path, group, '01 Оригинал')
@@ -356,21 +361,42 @@ def save_group(path, stage, folder, title, detail):
             group.rmdir()
         raise
     # The completed download survives model failures and user cancellation.
-    send('original', path=str(original), message=detail)
+    send('original', path=str(original), message=detail, identity=file_identity(original))
+    return original
+
+def separate(request):
+    # A second launch of Potok must also wait before importing the model.
+    support = components.CACHE.parent.parent
+    support.mkdir(parents=True, exist_ok=True)
+    with (support / 'uvr.lock').open('a') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            send('progress', message='UVR занят в другом окне · ждём освобождения')
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        original = Path(request['path'])
+        if (not original.is_absolute() or original.is_symlink() or not original.is_file()
+                or request.get('identity') != file_identity(original)):
+            raise Problem('Оригинал перемещён или изменён. Разделение отменено.')
+        group = original.parent
+        needed = 3 * WAV_BYTES_PER_SECOND * (positive(request.get('seconds')) or 0) + 65536
+        if needed > shutil.disk_usage(group).free:
+            raise Problem('Недостаточно места для двух дорожек WAV и временного файла UVR.')
+        with tempfile.TemporaryDirectory(prefix='.potok-', dir=group) as temp:
+            finish_stems(original, Path(temp))
+
+def finish_stems(original, stage):
+    group = original.parent
     stems = []
     try:
         rendered = render_stems(original, stage)
         for src, name in zip(rendered, ('02 Вокал', '03 Инструментал')):
             stems.append(publish(src, group, name))
-    except BaseException as exc:
+    except BaseException:
         for stem in stems:
             stem.unlink(missing_ok=True)
-        if not isinstance(exc, Exception):
-            raise
-        reason = str(exc) if isinstance(exc, Problem) else 'Не удалось сохранить обе дорожки UVR.'
-        send('done', path=str(original), message=detail, warning=reason)
-        return
-    send('done', path=str(original), stems=[str(p) for p in stems], message=detail)
+        raise
+    send('done', path=str(original), stems=[str(p) for p in stems])
 
 def save(ydl, info, folder, mode, preview, demux, transfer, split=False):
     if not folder.is_dir():
@@ -402,12 +428,14 @@ def save(ydl, info, folder, mode, preview, demux, transfer, split=False):
         send('progress', message='Проверяем файл')
         detail = inspect_file(path, mode)
         if split:
-            save_group(path, stage, folder, preview['title'], detail)
+            save_group(path, folder, preview['title'], detail)
             return
         result = publish(path, folder, preview['title'])
     send('done', path=str(result), message=detail)
 
 def run(request):
+    if request.get('operation') == 'separate':
+        return separate(request)
     link = request['url'].strip()
     url = urlsplit(link)
     if url.scheme not in ('https','http') or not url.hostname or url.username is not None:

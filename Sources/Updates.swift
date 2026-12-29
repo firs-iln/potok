@@ -40,6 +40,7 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
     func waitIfBusy(_ session: Session, then installHandler: @escaping () -> Void) -> Bool {
         guard !session.canRestartForUpdate else { return false }
         deferredInstall = Publishers.CombineLatest4(session.$phase, session.$login, session.$setup, session.$showComponents)
+            .combineLatest(session.queue.$activeCount)
             .receive(on: DispatchQueue.main)
             .filter { [weak session] _ in session?.canRestartForUpdate == true }
             .prefix(1)
@@ -53,7 +54,7 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
 
 extension Session {
     var canRestartForUpdate: Bool {
-        (phase == .home || phase == .done) && login == nil && !showComponents && setup != .fetching
+        phase == .home && queue.activeCount == 0 && login == nil && !showComponents && setup != .fetching
     }
 }
 

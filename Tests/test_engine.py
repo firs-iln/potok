@@ -155,15 +155,50 @@ class Cases(unittest.TestCase):
             folder=Path(d)
             src=folder/'audio.m4a'
             src.write_bytes(b'original')
-            with patch('engine.render_stems',side_effect=engine.Problem('UVR')):
-                engine.save_group(src,folder,folder,'Title','detail')
-            self.assertEqual(send.call_args.kwargs['warning'],'UVR')
-            with patch('engine.render_stems',side_effect=engine.Cancelled()),self.assertRaises(engine.Cancelled):
-                engine.save_group(src,folder,folder,'Title','detail')
+            for failure in (engine.Problem('UVR'), engine.Cancelled()):
+                original=engine.save_group(src,folder,'Title','detail')
+                self.assertEqual(send.call_args.args[0],'original')
+                with patch('engine.render_stems',side_effect=failure),self.assertRaises(type(failure)):
+                    engine.finish_stems(original,folder)
             for name in ['Title','Title (2)']:
                 files=list((folder/name).iterdir())
                 self.assertEqual([p.name for p in files],['01 Оригинал.m4a'])
                 self.assertEqual(files[0].read_bytes(),b'original')
+
+    def test_waiting_uvr_rechecks_file_and_space(self):
+        with tempfile.TemporaryDirectory() as d, patch('engine.render_stems') as render:
+            folder=Path(d)
+            original=folder/'audio.m4a'
+            original.write_bytes(b'original')
+            request=dict(operation='separate',path=str(original),seconds=30,identity=engine.file_identity(original))
+            with patch.object(engine.components,'CACHE',folder/'Models/model'), patch('engine.shutil.disk_usage') as disk:
+                disk.return_value.free=10
+                with self.assertRaisesRegex(engine.Problem,'места'):
+                    engine.run(request)
+                original.write_bytes(b'changed')
+                with self.assertRaisesRegex(engine.Problem,'изменён'):
+                    engine.run(request)
+                original.unlink()
+                with self.assertRaisesRegex(engine.Problem,'перемещён'):
+                    engine.run(request)
+                render.assert_not_called()
+
+    def test_uvr_lock(self):
+        with tempfile.TemporaryDirectory() as d, patch('engine.send') as send:
+            folder=Path(d)
+            source=folder/'one.m4a'
+            source.write_bytes(b'audio')
+            request=dict(operation='separate',path=str(source),identity=engine.file_identity(source))
+            with patch.object(engine.components,'CACHE',folder/'Models/model'), (folder/'uvr.lock').open('a') as lock:
+                engine.fcntl.flock(lock, engine.fcntl.LOCK_EX)
+                def unlock(*args,**kwargs):
+                    self.assertIn('занят',kwargs['message'])
+                    engine.fcntl.flock(lock, engine.fcntl.LOCK_UN)
+                send.side_effect=unlock
+                with patch('engine.finish_stems') as render:
+                    engine.run(request)
+                    render.assert_called_once()
+            self.assertFalse(list(folder.glob('.potok-*')))
 
 class Onboarding(unittest.TestCase):
     def test_auth_error(self):
@@ -306,7 +341,17 @@ class Integration(unittest.TestCase):
             events=[json.loads(line) for line in result.stdout.splitlines()]
             self.assertEqual(events[0]['event'],'preview')
             self.assertTrue(events[0]['preview']['splitAvailable'])
-            self.assertIn('original',[e['event'] for e in events])
+            ready=events[-1]
+            self.assertEqual(ready['event'],'original',events)
+            original=Path(ready['path'])
+            self.assertEqual(list(original.parent.iterdir()),[original])
+            self.assertEqual(list(Path(out).iterdir()),[original.parent])
+            request=dict(operation='separate',path=str(original),identity=ready['identity'],
+                         seconds=events[0]['preview']['seconds'])
+            result=subprocess.run(WORKER, input=json.dumps(request)+'\n', text=True, cwd=out,
+                                  capture_output=True,timeout=180,env=dict(CHILD,POTOK_UVR_THREADS='2'))
+            self.assertEqual(result.returncode,0,result.stderr)
+            events=[json.loads(line) for line in result.stdout.splitlines()]
             final=events[-1]
             self.assertEqual(final['event'],'done',events)
             self.assertNotIn('warning',final)

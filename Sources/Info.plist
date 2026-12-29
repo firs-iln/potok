@@ -8,8 +8,8 @@
   <key>CFBundleIconFile</key><string>Potok.icns</string>
   <key>CFBundleIdentifier</key><string>local.aiproduce.potok</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>6</string>
-  <key>CFBundleShortVersionString</key><string>1.5</string>
+  <key>CFBundleVersion</key><string>7</string>
+  <key>CFBundleShortVersionString</key><string>1.6</string>
   <key>SUFeedURL</key><string>https://github.com/firs-iln/potok/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key><string>A+IUGgVxGsQV27b1FoQgdjSQ3FKAUg+ApG4DhETaC6g=</string>
   <key>SUVerifyUpdateBeforeExtraction</key><true/>
